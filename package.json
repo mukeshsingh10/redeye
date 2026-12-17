@@ -1,0 +1,28 @@
+{
+  "name": "redeye",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Overnight Omega agent team that finds flaky tests with statistical proof, fixes them with Tirion, and gates PRs on SonarQube.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.5.0",
+    "@future-agi/omega-memory": "^1.5.0",
+    "@future-agi/omega-sdk": "^1.5.0",
+    "execa": "^10.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}
