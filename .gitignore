@@ -1,0 +1,19 @@
+# Dependencies & build
+node_modules/
+dist/
+coverage/
+
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+
+# Runtime checkpoints & worktrees (runs/ logs ARE committed)
+state/
+worktrees/
+wt-*/
+.scannerwork/
+
+# OS & editor files
+.DS_Store
+*.swp
