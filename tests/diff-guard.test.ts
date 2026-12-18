@@ -23,6 +23,69 @@ describe('diffGuard', () => {
   });
 
   it('rejects retries/sleeps/skips', () => {
+    // Should reject retry, setTimeout, it.skip, test.todo (from added '+')
+    const diffRetry = {
+      files: [
+        {
+          path: 'src/app/example.test.ts',
+          added: [
+            'retry()',
+            '@flaky',
+            '@pytest.mark.flaky',
+            'pytest.mark.flaky()',
+            'pytest.mark.skip',
+            'retries: 5',
+            'setTimeout(() => {}, 99)',
+            'sleep(42)',
+            'it.skip()',
+            'xit()',
+            'test.todo()',
+            'xdescribe()',
+            'vi.retry()',
+            'jest.retryTimes()',
+            'timeout: 3000'
+          ],
+          removed: [],
+          modified: []
+        },
+      ],
+    };
+    const res2 = diffGuard(diffRetry, allowedFiles);
+    expect(res2.allowed).toBe(false);
+    expect(res2.reasons).toContain(GuardReason.RETRIES);
+    expect(res2.reasons).toContain(GuardReason.SLEEPS);
+    expect(res2.reasons).toContain(GuardReason.SKIPS);
+
+    // Should allow harmless additions
+    const diffOk = {
+      files: [
+        {
+          path: 'src/app/example.test.ts',
+          added: ['console.log("just logging")'],
+          removed: [],
+          modified: []
+        },
+      ]
+    };
+    const okRes = diffGuard(diffOk, allowedFiles);
+    expect(okRes.allowed).toBe(true);
+    expect(okRes.reasons).toEqual([]);
+
+    // Should not flag when pattern is only removed (minus lines)
+    const diffRemove = {
+      files: [
+        {
+          path: 'src/app/example.test.ts',
+          added: [],
+          removed: ['retry()', 'setTimeout(() => {}, 100)', 'it.skip()', 'test.todo()'],
+          modified: []
+        },
+      ],
+    };
+    const rmRes = diffGuard(diffRemove, allowedFiles);
+    expect(rmRes.allowed).toBe(true);
+    expect(rmRes.reasons).toEqual([]);
+  });
     const diff = {
       files: [
         {
@@ -46,6 +109,10 @@ describe('diffGuard', () => {
   });
 
   it('rejects weakened assertions', () => {
+    const allowedFiles = [
+      'src/app/example.test.ts',
+      'src/app/example.ts',
+    ];
     const diff = {
       files: [
         {
@@ -62,22 +129,64 @@ describe('diffGuard', () => {
   });
 
   it('rejects deleted tests', () => {
-    const diff = {
+    const allowedFiles = [
+      'src/app/example.test.ts',
+      'src/app/example.ts',
+    ];
+    // Should reject only if '-' diff removes a test definition (not for '---' meta lines)
+    const diffDelTest = {
       files: [
         {
           path: 'src/app/example.test.ts',
           added: [],
-          removed: ['it("should foo")'],
+          removed: ['it("should be tested")'],
           modified: [],
         },
-      ],
+      ]
     };
-    const res = diffGuard(diff, allowedFiles);
-    expect(res.allowed).toBe(false);
-    expect(res.reasons).toContain(GuardReason.DELETED_TESTS);
+    const res3 = diffGuard(diffDelTest, allowedFiles);
+    expect(res3.allowed).toBe(false);
+    expect(res3.reasons).toContain(GuardReason.DELETED_TESTS);
+
+    // Should _allow_ when only comments or meta lines are removed
+    const diffNotDel = {
+      files: [
+        {
+          path: 'src/app/example.test.ts',
+          added: [],
+          removed: ['--- snapshot ---', '+++ test ---'],
+          modified: []
+        },
+      ]
+    };
+    const resNotDel = diffGuard(diffNotDel, allowedFiles);
+    expect(resNotDel.allowed).toBe(true);
+    expect(resNotDel.reasons).toEqual([]);
+
+    // Should reject deleted setTimeout or retry lines
+    const diffTimeout = {
+      files: [
+        {
+          path: 'src/app/example.test.ts',
+          added: [],
+          removed: ['setTimeout(() => {})', 'retry()', '@flaky'],
+          modified: []
+        }
+      ]
+    };
+    // We should NOT reject for setTimeout or retry removed, so this should be allowed
+    const resTimeout = diffGuard(diffTimeout, allowedFiles);
+    expect(resTimeout.allowed).toBe(true);
+    expect(resTimeout.reasons).toEqual([]);
   });
 
+  // --- END TEST ---
+
   it('rejects out-of-scope file edits', () => {
+    const allowedFiles = [
+      'src/app/example.test.ts',
+      'src/app/example.ts',
+    ];
     const diff = {
       files: [
         {
@@ -92,4 +201,4 @@ describe('diffGuard', () => {
     expect(res.allowed).toBe(false);
     expect(res.reasons).toContain(GuardReason.OUT_OF_SCOPE);
   });
-});
+
