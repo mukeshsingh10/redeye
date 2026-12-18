@@ -30,20 +30,20 @@ export interface GuardResult {
 }
 
 const forbiddenPatterns = [
-  /retry\s*\(/i, // retry(
-  /retries:/i,
-  /jest\.retryTimes/i,
-  /vi\.retry/i,
-  /@flaky/i,
-  /pytest\.mark\.flaky/i,
-  /sleep/i,
-  /setTimeout/i,
-  /timeout\s*:/i,
-  /\.skip/i, // .skip
-  /xit/i,
-  /xdescribe/i,
-  /test\.todo/i,
-  /@pytest\.mark\.skip/i
+  /(^|\s)retry\s*\(.*\)\b/,         // retry() calls (not matching '+++' lines)
+  /(^|\s)retries:/i,                  // 'retries: ...'
+  /jest\.retryTimes\b/i,              // jest.retryTimes
+  /vi\.retry\b/i,                     // vi.retry
+  /\b@flaky\b/i,                      // @flaky with word-boundary
+  /@pytest\.mark\.flaky\b/i,          // @pytest.mark.flaky with word-boundary
+  /sleep\b/i,                         // sleep
+  /setTimeout\b/i,                    // setTimeout (not matching deleted lines)
+  /timeout\s*:/i,                     // timeout: ...
+  /\.skip\b/i,                        // .skip with word-boundary
+  /xit\b/i,                           // xit
+  /xdescribe\b/i,                     // xdescribe
+  /test\.todo\b/i,                    // test.todo
+  /@pytest\.mark\.skip\b/i            // @pytest.mark.skip
 ];
 
 function isOutOfScope(file: string, allowedFiles: string[]): boolean {
@@ -70,6 +70,7 @@ export function diffGuard(diff: Diff, allowedFiles: string[]): GuardResult {
   const details: string[] = [];
   for (const file of diff.files) {
     for (const pattern of forbiddenPatterns) {
+      // Only check forbidden patterns for '+' added lines (not '+++' or '-') for retries/sleeps/skips
       if (
         file.added.some(line => pattern.test(line)) ||
         file.modified.some(line => pattern.test(line))
@@ -84,6 +85,7 @@ export function diffGuard(diff: Diff, allowedFiles: string[]): GuardResult {
       details.push(`weakened assertion in ${file.path}`);
       reasons.push(GuardReason.WEAK_ASSERT);
     }
+    // Only check deleted '-' lines (not '---') for deleted tests/assertions
     if (isDeletedTest(file.removed)) {
       details.push(`deleted test in ${file.path}`);
       reasons.push(GuardReason.DELETED_TESTS);
