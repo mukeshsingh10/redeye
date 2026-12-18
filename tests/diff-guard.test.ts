@@ -86,26 +86,22 @@ describe('diffGuard', () => {
     expect(rmRes.allowed).toBe(true);
     expect(rmRes.reasons).toEqual([]);
   });
-    const diff = {
-      files: [
-        {
-          path: 'src/app/example.test.ts',
-          added: [
-            'vi.retry()',
-            'setTimeout(() => {}, 1000)',
-            'it.skip()',
-            'test.todo()',
-          ],
-          removed: [],
-          modified: [],
-        },
-      ],
-    };
-    const res = diffGuard(diff, allowedFiles);
-    expect(res.allowed).toBe(false);
-    expect(res.reasons).toContain(GuardReason.RETRIES);
-    expect(res.reasons).toContain(GuardReason.SLEEPS);
-    expect(res.reasons).toContain(GuardReason.SKIPS);
+
+  it('rejects standalone retry(), @flaky, and spaced timeout config', () => {
+    for (const line of ['retry()', '  @flaky', '@pytest.mark.flaky']) {
+      const res = diffGuard(
+        { files: [{ path: 'src/app/example.test.ts', added: [line], removed: [], modified: [] }] },
+        allowedFiles
+      );
+      expect(res.allowed).toBe(false);
+      expect(res.reasons).toEqual([GuardReason.RETRIES]);
+    }
+    const timeoutRes = diffGuard(
+      { files: [{ path: 'src/app/example.test.ts', added: ['timeout : 3000'], removed: [], modified: [] }] },
+      allowedFiles
+    );
+    expect(timeoutRes.allowed).toBe(false);
+    expect(timeoutRes.reasons).toEqual([GuardReason.SLEEPS]);
   });
 
   it('rejects weakened assertions', () => {
@@ -201,4 +197,5 @@ describe('diffGuard', () => {
     expect(res.allowed).toBe(false);
     expect(res.reasons).toContain(GuardReason.OUT_OF_SCOPE);
   });
+});
 

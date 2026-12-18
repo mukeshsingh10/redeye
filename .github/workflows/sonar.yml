@@ -26,8 +26,9 @@ jobs:
 
       - name: Install dependencies and typecheck
         run: |
-          if [ -f package-lock.json ]; then npm ci --ignore-scripts; elif [ -f package.json ]; then npm install --ignore-scripts; fi
-          if [ -f tsconfig.json ]; then npm run typecheck  npm test; fi
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
 
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@2f77a1ec69fb1d595b06f35ab27e97605bdef703 # v5

@@ -29,36 +29,39 @@ export interface GuardResult {
   details: string[];
 }
 
-const forbiddenPatterns = [
-  /(^|\s)retry\s*\(.*\)\b/,         // retry() calls (not matching '+++' lines)
-  /(^|\s)retries:/i,                  // 'retries: ...'
-  /jest\.retryTimes\b/i,              // jest.retryTimes
-  /vi\.retry\b/i,                     // vi.retry
-  /\b@flaky\b/i,                      // @flaky with word-boundary
-  /@pytest\.mark\.flaky\b/i,          // @pytest.mark.flaky with word-boundary
-  /sleep\b/i,                         // sleep
-  /setTimeout\b/i,                    // setTimeout (not matching deleted lines)
-  /timeout\s*:/i,                     // timeout: ...
-  /\.skip\b/i,                        // .skip with word-boundary
-  /xit\b/i,                           // xit
-  /xdescribe\b/i,                     // xdescribe
-  /test\.todo\b/i,                    // test.todo
-  /@pytest\.mark\.skip\b/i            // @pytest.mark.skip
+const forbiddenRules: ReadonlyArray<readonly [RegExp, GuardReason, string]> = [
+  [/(^|[^\w$])retry\s*\(/, GuardReason.RETRIES, 'retry() call'],
+  [/(^|\s)retries\s*:/i, GuardReason.RETRIES, 'retries config'],
+  [/jest\.retryTimes\b/i, GuardReason.RETRIES, 'jest.retryTimes'],
+  [/vi\.retry\b/i, GuardReason.RETRIES, 'vi.retry'],
+  [/(^|\s)@flaky\b/i, GuardReason.RETRIES, '@flaky'],
+  [/@pytest\.mark\.flaky\b/i, GuardReason.RETRIES, '@pytest.mark.flaky'],
+  [/\bsleep\b/i, GuardReason.SLEEPS, 'sleep'],
+  [/\bsetTimeout\b/i, GuardReason.SLEEPS, 'setTimeout'],
+  [/\btimeout\s*:/i, GuardReason.SLEEPS, 'timeout config'],
+  [/\.skip\b/i, GuardReason.SKIPS, '.skip'],
+  [/\bxit\b/i, GuardReason.SKIPS, 'xit'],
+  [/\bxdescribe\b/i, GuardReason.SKIPS, 'xdescribe'],
+  [/\btest\.todo\b/i, GuardReason.SKIPS, 'test.todo'],
+  [/@pytest\.mark\.skip\b/i, GuardReason.SKIPS, '@pytest.mark.skip'],
 ];
 
-function isOutOfScope(file: string, allowedFiles: string[]): boolean {
-  const norm = (f: string) => path.normalize(f).replace(/\\/g, '/');
-  const normFile = norm(file);
-  return !allowedFiles.map(norm).includes(normFile);
+function addReason(reasons: GuardReason[], reason: GuardReason): void {
+  if (!reasons.includes(reason)) {
+    reasons.push(reason);
+  }
+}
+
+function isOutOfScope(file: string, allowedNormalized: Set<string>): boolean {
+  const normFile = path.normalize(file).replace(/\\/g, '/');
+  return !allowedNormalized.has(normFile);
 }
 
 function isWeakenedAssertion(added: string[]): boolean {
-  // Detect common patterns of weakening (e.g., removing .toBeTruthy(), changing expect(X).toBe(Y) to looser checks)
   return added.some(l => /toBeFalsy|toBeUndefined|toBeNull|not\.toBe/.test(l));
 }
 
 function isDeletedTest(removed: string[]): boolean {
-  // Detect removal of tests (e.g., describe, it, test definitions)
   return removed.some(l => /\b(it|test|describe)\s*\(/.test(l));
 }
 
@@ -68,35 +71,32 @@ function isDeletedTest(removed: string[]): boolean {
 export function diffGuard(diff: Diff, allowedFiles: string[]): GuardResult {
   const reasons: GuardReason[] = [];
   const details: string[] = [];
+  const allowedNormalized = new Set(
+    allowedFiles.map(f => path.normalize(f).replace(/\\/g, '/'))
+  );
+
   for (const file of diff.files) {
-    for (const pattern of forbiddenPatterns) {
-      // Only check forbidden patterns for '+' added lines (not '+++' or '-') for retries/sleeps/skips
-      if (
-        file.added.some(line => pattern.test(line)) ||
-        file.modified.some(line => pattern.test(line))
-      ) {
-        details.push(`forbidden pattern in ${file.path}`);
-        if (/retry|retries:/i.test(pattern.source)) reasons.push(GuardReason.RETRIES);
-        if (/sleep|setTimeout|timeout:/i.test(pattern.source)) reasons.push(GuardReason.SLEEPS);
-        if (/\.skip|xit|xdescribe|test\.todo|@pytest\.mark\.skip/i.test(pattern.source)) reasons.push(GuardReason.SKIPS);
+    const candidateLines = [...file.added, ...file.modified];
+    for (const [pattern, reason, label] of forbiddenRules) {
+      if (candidateLines.some(line => pattern.test(line))) {
+        details.push(`forbidden pattern (${label}) in ${file.path}`);
+        addReason(reasons, reason);
       }
     }
     if (isWeakenedAssertion(file.added)) {
       details.push(`weakened assertion in ${file.path}`);
-      reasons.push(GuardReason.WEAK_ASSERT);
+      addReason(reasons, GuardReason.WEAK_ASSERT);
     }
-    // Only check deleted '-' lines (not '---') for deleted tests/assertions
     if (isDeletedTest(file.removed)) {
       details.push(`deleted test in ${file.path}`);
-      reasons.push(GuardReason.DELETED_TESTS);
+      addReason(reasons, GuardReason.DELETED_TESTS);
     }
-    // Only check out-of-scope if there are actual changes (added/removed/modified)
     if (
       (file.added.length > 0 || file.removed.length > 0 || file.modified.length > 0) &&
-      isOutOfScope(file.path, allowedFiles)
+      isOutOfScope(file.path, allowedNormalized)
     ) {
       details.push(`out of scope edit: ${file.path}`);
-      reasons.push(GuardReason.OUT_OF_SCOPE);
+      addReason(reasons, GuardReason.OUT_OF_SCOPE);
     }
   }
   return { allowed: reasons.length === 0, reasons, details };
