@@ -6,7 +6,8 @@ export function failureRate(failures: number, runs: number): number {
 
 export function isFlaky(failures: number, runs: number, minFailures = 2): boolean {
   if (runs === 0) return false;
-  return failures >= minFailures && failures / runs < 0.2;
+  // A test that fails 100% of runs is broken, not flaky
+  return failures >= minFailures && failures < runs;
 }
 
 export function luckProbability(priorRate: number, passes: number): number {
@@ -29,16 +30,14 @@ export function classifyCause(
   context?: { parallel?: boolean; shuffled?: boolean }
 ): 'timing' | 'order' | 'shared_state' | 'clock' | 'randomness' | 'network' | 'unknown' {
   const hay = logs.join('\n');
-  if (context?.parallel || context?.shuffled) {
-    if (/order|sequence|timing|after|before/i.test(hay)) {
-      return context.parallel ? 'order' : 'order';
-    }
+  if (context?.shuffled && !context?.parallel && /order|sequence|after|before|shared/i.test(hay)) {
+    return 'order';
+  }
+  if (context?.parallel && !context?.shuffled && /timing|timeout|race|concurrent/i.test(hay)) {
+    return 'timing';
   }
   for (const [pattern, cause] of causePatterns) {
     if (pattern.test(hay)) {
-      if (cause === 'order' && context && context.parallel === false && context.shuffled === false) {
-        return 'timing';
-      }
       return cause as 'timing' | 'order' | 'shared_state' | 'clock' | 'randomness' | 'network' | 'unknown';
     }
   }
